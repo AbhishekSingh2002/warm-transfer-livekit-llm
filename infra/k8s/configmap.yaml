@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: warm-transfer-config
+  namespace: warm-transfer
+data:
+  # LiveKit Configuration
+  LIVEKIT_WS_URL: "ws://livekit-service:7880"
+  LIVEKIT_PORT: "7880"
+  LIVEKIT_HTTP_PORT: "7881"
+  LIVEKIT_RTC_PORT_UDP: "7882"
+  LIVEKIT_LOG_LEVEL: "info"
+  LIVEKIT_ENABLE_TURN: "true"
+  
+  # Backend Configuration
+  LLM_PROVIDER: "openai"
+  LLM_MODEL: "gpt-3.5-turbo"
+  SECRET_KEY: "your-secret-key-change-in-production"
+  
+  # Frontend Configuration
+  NEXT_PUBLIC_LIVEKIT_URL: "ws://your-domain.com:7880"
+  NEXT_PUBLIC_API_URL: "https://api.your-domain.com"
+  NODE_ENV: "production"
+  
+  # Redis Configuration
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  
+  # PostgreSQL Configuration
+  POSTGRES_HOST: "postgres-service"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "warm_transfer"
+  
+  # Nginx Configuration
+  NGINX_PORT: "80"
+  NGINX_SSL_PORT: "443"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: warm-transfer
+data:
+  nginx.conf: |
+    events {
+        worker_connections 1024;
+    }
+    
+    http {
+        upstream frontend {
+            server frontend-service:3000;
+        }
+        
+        upstream backend {
+            server backend-service:8000;
+        }
+        
+        upstream livekit {
+            server livekit-service:7880;
+        }
+        
+        server {
+            listen 80;
+            server_name your-domain.com www.your-domain.com;
+            
+            # Frontend
+            location / {
+                proxy_pass http://frontend;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+            
+            # Backend API
+            location /api/ {
+                proxy_pass http://backend;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+            
+            # LiveKit WebSocket
+            location /ws/ {
+                proxy_pass http://livekit;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+            
+            # Health checks
+            location /health {
+                access_log off;
+                return 200 "healthy\n";
+                add_header Content-Type text/plain;
+            }
+        }
+    }
